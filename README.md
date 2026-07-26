@@ -10,9 +10,7 @@ for the panel's colour gamut, and shown in a shuffled rotation that survives
 reboots. Runs as a `systemd` service.
 
 Works on any single-board computer supported by the Waveshare driver
-(Raspberry Pi Zero 2 W / 3 / 4 / 5, Jetson Nano, etc.) — **not** tied to a
-Raspberry Pi 3 specifically, that's just what the reference install happens
-to run on.
+(Raspberry Pi Zero 2 W / 3 / 4 / 5, Jetson Nano, etc.).
 
 ## Hardware
 
@@ -105,6 +103,32 @@ lifetime).
 This copies `systemd/eink-gallery.service` to `/etc/systemd/system/`,
 enables it, and starts it. Logs go to `logs/gallery.log` (rotated) and to
 `journalctl -u eink-gallery -f`.
+
+## Panel safety: deep sleep between refreshes
+
+E-ink panels can be damaged if left powered with an image held on-screen
+without refreshing — the diaphragm can take permanent damage from prolonged
+high-voltage state. Per the [official wiki](https://www.waveshare.com/wiki/3.6inch_e-Paper_HAT+_(E)_Manual):
+
+- Minimum refresh interval: 180s
+- Panel must be refreshed at least once every 24h, or put into sleep/power-off
+- Once asleep, the panel ignores incoming image data until re-initialized
+
+This code already handles it correctly, no extra setup needed:
+
+- `gallery/epaper.py`'s `Panel.show()` wakes (`init()`), displays, and the
+  main loop calls `Panel.sleep()` right after every display — which sends
+  the panel's `DEEP_SLEEP` command (`epd3in6e.py`'s `sleep()`, opcode
+  `0x07`), not just a software idle state
+- `sleep()` also runs in a `finally` block in `gallery/main.py`, so the
+  panel is put to sleep even on crash or `SIGTERM`/`SIGINT`
+- Default `ROTATE_SECONDS = 4 * 60 * 60` (4h) sits well inside the
+  180s–24h safe window; don't set it below 180s
+
+Other wiki cautions worth knowing: the FPC ribbon cable is fragile (don't
+bend it toward the panel face or repeatedly flex it), the panel runs at
+3.3V (level-shift if driving from 5V), and if unused for a long time it
+should be whitened (`Clear()`) and stored per the datasheet.
 
 ## Configuration
 
