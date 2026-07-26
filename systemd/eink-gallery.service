@@ -1,0 +1,19 @@
+[Unit]
+Description=E-ink famous painting gallery (Waveshare 3.6in colour HAT+)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=aieat
+WorkingDirectory=/home/aieat/eink-gallery
+ExecStart=/usr/bin/python3 -m gallery.main
+Restart=on-failure
+RestartSec=30
+# Panel access needs GPIO/SPI; on Debian trixie the aieat user is in the
+# gpio/spi groups already (set up for the demo libs), so no extra caps needed.
+Nice=5
+MemoryMax=200M
+
+[Install]
+WantedBy=multi-user.target

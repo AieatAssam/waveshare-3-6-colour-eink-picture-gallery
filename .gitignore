@@ -1,0 +1,8 @@
+.env
+cache/
+logs/
+__pycache__/
+*.pyc
+*.log
+.lgd-nfy0
+*.so
