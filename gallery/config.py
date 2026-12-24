@@ -51,6 +51,7 @@ PAINTINGS = [
         "title": "Red Fuji (South Wind, Clear Sky)",
         "artist": "Katsushika Hokusai",
         "file": "Red Fuji southern wind clear morning.jpg",
+        "center": (0.8, 0.5),
     },
     {
         "title": "The Kiss",
@@ -82,6 +83,7 @@ PAINTINGS = [
         "title": "The Dream",
         "artist": "Henri Rousseau",
         "file": "Henri Rousseau - Le Rêve - Google Art Project.jpg",
+        "center": (0.1, 0.5),
     },
     {
         "title": "The Tower of Blue Horses",
@@ -182,6 +184,7 @@ PAINTINGS = [
         "title": "The Girls on the Bridge",
         "artist": "Edvard Munch",
         "file": "Munch Girls on the pier.jpg",
+        "center": (0.75, 0.5),
     },
     {
         "title": "Myself: Portrait – Landscape",
@@ -242,11 +245,6 @@ PAINTINGS = [
         "title": "The Arnolfini Portrait",
         "artist": "Jan van Eyck",
         "file": "Van Eyck - Arnolfini Portrait.jpg",
-    },
-    {
-        "title": "The Amida Falls",
-        "artist": "Katsushika Hokusai",
-        "file": "De Amida waterval langs de Kisokaido, AK-MAK-904.jpg",
     },
 ]
 
