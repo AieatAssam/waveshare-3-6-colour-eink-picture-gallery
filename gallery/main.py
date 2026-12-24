@@ -90,6 +90,9 @@ def main():
             wait(config.RETRY_SECONDS)
             continue
 
+        if _stopping:
+            break
+
         painting, image = ready
         try:
             logger.info("Displaying %r by %s", painting["title"], painting["artist"])

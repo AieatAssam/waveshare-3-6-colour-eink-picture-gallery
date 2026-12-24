@@ -117,6 +117,19 @@ def test_powers_down_when_panel_stays_busy(app, monkeypatch):
     assert app.waits and not app.waits[0][1]
 
 
+def test_stop_while_preparing_does_not_wake_the_panel(app, monkeypatch):
+    prepare = main.prepare_next
+
+    def stop_meanwhile(*args):
+        ready = prepare(*args)
+        main._stopping = True
+        return ready
+
+    monkeypatch.setattr(main, "prepare_next", stop_meanwhile)
+    assert main.main() == 0
+    assert app.board.sent == [] and not app.board.power
+
+
 def test_nothing_loadable_waits_without_waking_the_panel(app, monkeypatch):
     def offline(*args):
         raise OSError("offline")
