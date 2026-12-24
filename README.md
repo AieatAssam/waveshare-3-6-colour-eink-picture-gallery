@@ -1,7 +1,7 @@
 # Waveshare 3.6" Colour E-Paper Picture Gallery
 
 A small daemon that rotates famous public-domain paintings (Van Gogh, Hokusai,
-Klimt, Monet, Munch, Gauguin, Rousseau...) on a **Waveshare 3.6inch e-Paper
+Klimt, Monet, Munch, Gauguin, Marc, Vermeer...) on a **Waveshare 3.6inch e-Paper
 HAT+ (E)** colour display — a 600x400 6-colour (black/white/yellow/red/blue/
 green) e-ink panel using the E Ink Spectra 6 (E6) film.
 
@@ -23,6 +23,7 @@ Works on any single-board computer supported by the Waveshare driver
 ```
 gallery/            application code (fetch, process, display, main loop)
 lib/waveshare_epd/   vendored Waveshare epd3in6e driver (Python side only)
+tests/               tests that run without a panel (`python -m pytest tests`)
 systemd/             unit file for running as a service
 install.sh           installs + enables the systemd service
 requirements.txt     python dependencies
@@ -89,8 +90,8 @@ driver board). Default pins used by this driver (BCM numbering):
 python3 -m gallery.main
 ```
 
-First run prefetches all configured paintings into `cache/` (a few MB), then
-displays one, sleeps the panel, and rotates every `ROTATE_SECONDS` (default
+It displays one painting, sleeps the panel, then downloads the rest into
+`cache/` (a few tens of MB) so it keeps working offline. It rotates every `ROTATE_SECONDS` (default
 4 hours — kept conservative since e-ink panels have a finite full-refresh
 lifetime).
 
@@ -114,14 +115,15 @@ high-voltage state. Per the [official wiki](https://www.waveshare.com/wiki/3.6in
 - Panel must be refreshed at least once every 24h, or put into sleep/power-off
 - Once asleep, the panel ignores incoming image data until re-initialized
 
-This code already handles it correctly, no extra setup needed:
+How this code handles it:
 
-- `gallery/epaper.py`'s `Panel.show()` wakes (`init()`), displays, and the
-  main loop calls `Panel.sleep()` right after every display — which sends
-  the panel's `DEEP_SLEEP` command (`epd3in6e.py`'s `sleep()`, opcode
-  `0x07`), not just a software idle state
-- `sleep()` also runs in a `finally` block in `gallery/main.py`, so the
-  panel is put to sleep even on crash or `SIGTERM`/`SIGINT`
+- The painting is downloaded and converted before the panel is woken, so a
+  network or image problem never leaves it powered
+- After every refresh, `gallery/main.py` sends the panel's deep sleep command
+  and cuts its power, including when waking it or drawing fails
+- If the panel stays busy for 2 minutes, the driver gives up and powers it down
+  (a change to Waveshare's driver, which would wait forever)
+- On `SIGTERM`/`SIGINT`, a refresh that is under way finishes first
 - Default `ROTATE_SECONDS = 4 * 60 * 60` (4h) sits well inside the
   180s–24h safe window; don't set it below 180s
 
@@ -135,14 +137,30 @@ should be whitened (`Clear()`) and stored per the datasheet.
 Edit `gallery/config.py`:
 
 - `PAINTINGS` — list of `{title, artist, file}` entries; `file` is the
-  Wikimedia Commons filename, fetched via `Special:FilePath`
+  Wikimedia Commons filename, fetched via `Special:FilePath`. Add
+  `"center": (x, y)` to choose which part is kept when cropping, and
+  `"width"` for very wide paintings. You can edit the list at any time: the
+  rotation carries on, and new paintings join the current round
 - `ROTATE_SECONDS` — time between panel refreshes
-- `FETCH_WIDTH` — thumbnail width requested from Commons
+- `FETCH_WIDTH` — thumbnail width requested from Commons (use one of its
+  standard sizes, such as 960 or 1280)
+- `SATURATION` / `CONTRAST` — boost applied before converting to the six inks
+- `INKS` — what the inks really look like, used to mix colours
 - `PANEL_WIDTH` / `PANEL_HEIGHT` — set for the 400x600 portrait panel; change
   if you adapt this for a different Waveshare panel size
+
+## Colours
+
+The panel has six inks, and they are much darker than the pure screen colours
+the stock driver assumes, which makes its pictures look pale. `processor.py`
+does its own dithering with measured ink colours, blending them in linear light
+as the eye does, and hands the driver an image that is already in its six
+colours. The conversion takes a while on a small board; the panel is asleep
+meanwhile.
 
 ## Credits / license
 
 App code is MIT licensed (see `LICENSE`). `lib/waveshare_epd/` vendors
 Waveshare's own MIT-licensed `epd3in6e` Python driver. Painting images are
-fetched at runtime from Wikimedia Commons (public domain works).
+fetched at runtime from Wikimedia Commons (public domain works). Measured ink
+colours come from [esp32-photoframe](https://github.com/aitjcize/esp32-photoframe/blob/main/docs/MEASURED_PALETTE.md).

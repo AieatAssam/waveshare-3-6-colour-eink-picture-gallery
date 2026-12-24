@@ -29,6 +29,7 @@
 #
 
 import logging
+import time
 from . import epdconfig
 
 import PIL
@@ -38,6 +39,9 @@ import io
 # Display resolution
 EPD_WIDTH       = 400
 EPD_HEIGHT      = 600
+
+# Seconds to wait for the panel before giving up (a refresh takes about 20)
+BUSY_TIMEOUT    = 120
 
 logger = logging.getLogger(__name__)
 
@@ -87,7 +91,10 @@ class EPD:
         
     def ReadBusyH(self):
         logger.debug("e-Paper busy H")
+        deadline = time.monotonic() + BUSY_TIMEOUT
         while(epdconfig.digital_read(self.busy_pin) == 0):      # 0: busy, 1: idle
+            if time.monotonic() > deadline:
+                raise TimeoutError("e-Paper still busy after %ds" % BUSY_TIMEOUT)
             epdconfig.delay_ms(5)
         epdconfig.delay_ms(200)
         logger.debug("e-Paper busy H release")
@@ -223,10 +230,12 @@ class EPD:
         self.TurnOnDisplay()
 
     def sleep(self):
-        self.send_command(0x07) # DEEP_SLEEP
-        self.send_data(0XA5)
-        
-        epdconfig.delay_ms(2000)
-        epdconfig.module_exit()
+        # Cut the power even if the sleep command cannot be sent.
+        try:
+            self.send_command(0x07) # DEEP_SLEEP
+            self.send_data(0XA5)
+            epdconfig.delay_ms(2000)
+        finally:
+            epdconfig.module_exit()
 ### END OF FILE ###
 
