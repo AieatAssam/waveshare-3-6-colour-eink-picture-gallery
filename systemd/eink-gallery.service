@@ -10,6 +10,9 @@ WorkingDirectory=/home/aieat/eink-gallery
 ExecStart=/usr/bin/python3 -m gallery.main
 Restart=on-failure
 RestartSec=30
+# Longer than the driver waits for a stuck panel (BUSY_TIMEOUT, 120s), so the
+# panel is always powered down before systemd kills the process.
+TimeoutStopSec=180
 # Panel access needs GPIO/SPI; on Debian trixie the aieat user is in the
 # gpio/spi groups already (set up for the demo libs), so no extra caps needed.
 Nice=5

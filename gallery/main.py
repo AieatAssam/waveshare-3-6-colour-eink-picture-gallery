@@ -1,9 +1,7 @@
 import gc
-import json
 import logging
 import logging.handlers
 import os
-import random
 import signal
 import sys
 import time
@@ -13,7 +11,7 @@ LIB_DIR = os.path.join(BASE_DIR, "lib")
 if LIB_DIR not in sys.path:
     sys.path.insert(0, LIB_DIR)
 
-from gallery import config, fetcher, processor  # noqa: E402
+from gallery import config, fetcher, processor, rotation  # noqa: E402
 from gallery.epaper import Panel  # noqa: E402
 
 logger = logging.getLogger("gallery")
@@ -33,42 +31,44 @@ def setup_logging():
     root.addHandler(logging.StreamHandler(sys.stdout))
 
 
-def load_state(state_path):
-    try:
-        with open(state_path) as f:
-            return json.load(f)
-    except (FileNotFoundError, json.JSONDecodeError):
-        return {"order": [], "pos": 0}
-
-
-def save_state(state_path, state):
-    os.makedirs(os.path.dirname(state_path), exist_ok=True)
-    tmp = state_path + ".tmp"
-    with open(tmp, "w") as f:
-        json.dump(state, f)
-    os.replace(tmp, state_path)
-
-
-def next_painting(state, count):
-    """Shuffled rotation that avoids repeats until every painting has been
-    shown once, persisted across restarts so a reboot doesn't reset to
-    painting #0 every time."""
-    if not state["order"] or state["pos"] >= len(state["order"]):
-        order = list(range(count))
-        random.shuffle(order)
-        state["order"] = order
-        state["pos"] = 0
-    idx = state["order"][state["pos"]]
-    state["pos"] += 1
-    return idx
-
-
-class Stop(Exception):
-    pass
+_stopping = False
 
 
 def _signal_handler(signum, frame):
-    raise Stop()
+    # Only set a flag: a refresh that is under way finishes and the panel is
+    # put to sleep, instead of being interrupted halfway.
+    global _stopping
+    _stopping = True
+
+
+def wait(seconds):
+    """Sleep for `seconds`, returning early once a stop signal arrives."""
+    deadline = time.monotonic() + seconds
+    while not _stopping:
+        left = deadline - time.monotonic()
+        if left <= 0:
+            return
+        time.sleep(min(1, left))
+
+
+def prepare_next(cache_dir, state_path, state, paintings):
+    """Return (painting, image) for the next painting that can be loaded, or
+    None if none can. Never touches the panel, so failures here are cheap."""
+    by_file = {p["file"]: p for p in paintings}
+    for _ in range(len(by_file)):
+        if _stopping:
+            return None
+        painting = by_file[rotation.next_file(state, list(by_file))]
+        rotation.save(state_path, state)
+        path = None
+        try:
+            path = fetcher.ensure_local(cache_dir, painting)
+            return painting, processor.load_for_panel(path, painting.get("center"))
+        except Exception:
+            logger.exception("Cannot prepare %r, trying the next one", painting["title"])
+            if path and os.path.exists(path):
+                os.remove(path)  # likely a damaged download; fetch it again next time
+    return None
 
 
 def main():
@@ -78,48 +78,45 @@ def main():
 
     cache_dir = os.path.join(BASE_DIR, config.CACHE_DIR)
     state_path = os.path.join(BASE_DIR, config.STATE_FILE)
-
-    logger.info("Prefetching painting cache (%d configured)", len(config.PAINTINGS))
-    available, failed = fetcher.prefetch_all(cache_dir, config.PAINTINGS)
-    if failed:
-        logger.warning("%d painting(s) failed to fetch and will be skipped: %s",
-                        len(failed), [p["title"] for p in failed])
-    if not available:
-        logger.error("No paintings available (cache empty, all downloads failed). Exiting.")
-        return 1
-
-    state = load_state(state_path)
-
+    state = rotation.load(state_path)
     panel = Panel()
-    try:
-        while True:
-            idx = next_painting(state, len(available))
-            painting = available[idx]
-            save_state(state_path, state)
+    warmed = False
 
+    while not _stopping:
+        ready = prepare_next(cache_dir, state_path, state, config.PAINTINGS)
+        if ready is None:
+            if not _stopping:
+                logger.error("No painting could be loaded, retrying in %ds", config.RETRY_SECONDS)
+            wait(config.RETRY_SECONDS)
+            continue
+
+        if _stopping:
+            break
+
+        painting, image = ready
+        try:
+            logger.info("Displaying %r by %s", painting["title"], painting["artist"])
+            panel.show(image)
+        except Exception:
+            logger.exception("Failed to display %r", painting["title"])
+        finally:
+            # Always power the panel down, or it can be permanently damaged.
             try:
-                path = fetcher.ensure_local(cache_dir, painting)
-                image = processor.load_for_panel(path)
-                logger.info("Displaying %r by %s", painting["title"], painting["artist"])
-                panel.wake()
-                panel.show(image)
-                del image
-                gc.collect()
                 panel.sleep()
-            except Stop:
-                raise
             except Exception:
-                logger.exception("Failed to display %r, skipping this cycle", painting["title"])
+                logger.exception("Panel did not go to sleep cleanly")
+        del ready, image
+        gc.collect()
 
-            try:
-                time.sleep(config.ROTATE_SECONDS)
-            except Stop:
-                raise
-    except Stop:
-        logger.info("Received stop signal, sleeping panel and exiting")
-    finally:
-        panel.sleep()
+        started = time.monotonic()
+        if not warmed:
+            # Done after the first picture is up, so a fresh install shows
+            # something straight away.
+            fetcher.prefetch_all(cache_dir, config.PAINTINGS, wait, lambda: _stopping)
+            warmed = True
+        wait(config.ROTATE_SECONDS - (time.monotonic() - started))
 
+    logger.info("Received stop signal, exiting with the panel asleep")
     return 0
 
 

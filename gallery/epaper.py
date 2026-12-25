@@ -19,15 +19,17 @@ class Panel:
         self.epd = epd3in6e.EPD()
         self.width = self.epd.width
         self.height = self.epd.height
-        self._initialized = False
+        self._powered = False
 
     def wake(self):
+        # init() powers the panel on before it can fail, so mark it as needing
+        # sleep() first.
+        self._powered = True
         if self.epd.init() != 0:
             raise RuntimeError("EPD init failed (check SPI wiring/enable)")
-        self._initialized = True
 
     def show(self, image):
-        if not self._initialized:
+        if not self._powered:
             self.wake()
         buf = self.epd.getbuffer(image)
         self.epd.display(buf)
@@ -35,16 +37,16 @@ class Panel:
         gc.collect()
 
     def clear(self):
-        if not self._initialized:
+        if not self._powered:
             self.wake()
         self.epd.Clear()
 
     def sleep(self):
-        if self._initialized:
+        if self._powered:
             try:
                 self.epd.sleep()
             finally:
-                self._initialized = False
+                self._powered = False
 
     def __enter__(self):
         return self

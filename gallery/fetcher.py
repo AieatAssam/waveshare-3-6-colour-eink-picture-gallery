@@ -1,6 +1,7 @@
 import hashlib
 import logging
 import os
+import re
 import urllib.parse
 
 import requests
@@ -12,7 +13,11 @@ logger = logging.getLogger(__name__)
 
 def _cache_path(cache_dir, painting):
     digest = hashlib.sha1(painting["file"].encode("utf-8")).hexdigest()[:16]
-    return os.path.join(cache_dir, f"{digest}.jpg")
+    return os.path.join(cache_dir, f"{digest}-{_width(painting)}.jpg")
+
+
+def _width(painting):
+    return painting.get("width", config.FETCH_WIDTH)
 
 
 def ensure_local(cache_dir, painting):
@@ -29,7 +34,7 @@ def ensure_local(cache_dir, painting):
         return dest
 
     encoded = urllib.parse.quote(painting["file"])
-    url = f"{config.COMMONS_BASE}{encoded}?width={config.FETCH_WIDTH}"
+    url = f"{config.COMMONS_BASE}{encoded}?width={_width(painting)}"
     headers = {"User-Agent": config.HTTP_USER_AGENT}
 
     tmp = dest + ".part"
@@ -46,15 +51,30 @@ def ensure_local(cache_dir, painting):
     return dest
 
 
-def prefetch_all(cache_dir, paintings):
-    """Warm the cache for every painting. Failures are logged and skipped
-    so one bad/renamed file doesn't block the whole rotation."""
-    ok, failed = [], []
-    for p in paintings:
+def prefetch_all(cache_dir, paintings, wait, stopping):
+    """Warm the cache for every painting, so the rotation keeps working
+    offline. Failures are logged and skipped; the rotation tries again when it
+    reaches that painting. Downloads are spaced out because Wikimedia limits
+    how fast a client may fetch."""
+    failed = 0
+    for painting in paintings:
+        if stopping():
+            return
+        if os.path.exists(_cache_path(cache_dir, painting)):
+            continue
         try:
-            ensure_local(cache_dir, p)
-            ok.append(p)
-        except Exception:
-            logger.exception("Failed to fetch %r, will skip in rotation", p["title"])
-            failed.append(p)
-    return ok, failed
+            ensure_local(cache_dir, painting)
+        except Exception as error:
+            failed += 1
+            logger.warning("Could not prefetch %r: %s", painting["title"], error)
+        wait(config.PREFETCH_PAUSE_SECONDS)
+    if not failed:
+        _remove_unused(cache_dir, paintings)
+
+
+def _remove_unused(cache_dir, paintings):
+    """Delete cached downloads that no configured painting uses any more."""
+    keep = {os.path.basename(_cache_path(cache_dir, p)) for p in paintings}
+    for name in os.listdir(cache_dir):
+        if re.fullmatch(r"[0-9a-f]{16}(-\d+)?\.jpg", name) and name not in keep:
+            os.remove(os.path.join(cache_dir, name))
