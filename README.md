@@ -91,7 +91,7 @@ python3 -m gallery.main
 ```
 
 It displays one painting, sleeps the panel, then downloads the rest into
-`cache/` (about 140 MB, spread over half an hour or more) so it keeps working
+`cache/` (about 120 MB, spread over half an hour or more) so it keeps working
 offline. It rotates every `ROTATE_SECONDS` (default 4 hours — kept conservative since e-ink panels have a finite full-refresh
 lifetime).
 
@@ -139,8 +139,10 @@ Edit `gallery/paintings.py` to change what is shown:
 - `PAINTINGS` — list of `{title, artist, file}` entries; `file` is the
   Wikimedia Commons filename, fetched via `Special:FilePath`. Add
   `"center": (x, y)` to choose which part is kept when cropping, and
-  `"width"` for very wide paintings. You can edit the list at any time: the
-  rotation carries on, and new paintings join the current round
+  `"width"` for very wide paintings (1280 or more) and for files narrower than
+  `FETCH_WIDTH` (500; Commons sends the original otherwise, and soon refuses).
+  You can edit the list at any time: the rotation carries on, and new paintings
+  join the current round
 
 Everything else is in `gallery/config.py`:
 
