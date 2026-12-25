@@ -1,7 +1,7 @@
 # Waveshare 3.6" Colour E-Paper Picture Gallery
 
-A small daemon that rotates famous public-domain paintings (Van Gogh, Hokusai,
-Klimt, Monet, Munch, Gauguin, Marc, Vermeer...) on a **Waveshare 3.6inch e-Paper
+A small daemon that rotates over 300 famous public-domain paintings and prints
+(Van Gogh, Hiroshige, Klimt, Matisse, Vermeer, Hokusai, Kandinsky...) on a **Waveshare 3.6inch e-Paper
 HAT+ (E)** colour display — a 600x400 6-colour (black/white/yellow/red/blue/
 green) e-ink panel using the E Ink Spectra 6 (E6) film.
 
@@ -91,8 +91,8 @@ python3 -m gallery.main
 ```
 
 It displays one painting, sleeps the panel, then downloads the rest into
-`cache/` (a few tens of MB) so it keeps working offline. It rotates every `ROTATE_SECONDS` (default
-4 hours — kept conservative since e-ink panels have a finite full-refresh
+`cache/` (about 140 MB, spread over half an hour or more) so it keeps working
+offline. It rotates every `ROTATE_SECONDS` (default 4 hours — kept conservative since e-ink panels have a finite full-refresh
 lifetime).
 
 ### 6. Install as a systemd service (optional, recommended)
@@ -134,13 +134,16 @@ should be whitened (`Clear()`) and stored per the datasheet.
 
 ## Configuration
 
-Edit `gallery/config.py`:
+Edit `gallery/paintings.py` to change what is shown:
 
 - `PAINTINGS` — list of `{title, artist, file}` entries; `file` is the
   Wikimedia Commons filename, fetched via `Special:FilePath`. Add
   `"center": (x, y)` to choose which part is kept when cropping, and
   `"width"` for very wide paintings. You can edit the list at any time: the
   rotation carries on, and new paintings join the current round
+
+Everything else is in `gallery/config.py`:
+
 - `ROTATE_SECONDS` — time between panel refreshes
 - `FETCH_WIDTH` — thumbnail width requested from Commons (use one of its
   standard sizes, such as 960 or 1280)
